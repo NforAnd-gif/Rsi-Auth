@@ -45,3 +45,7 @@ export async function getCurrentUser(): Promise<User> {
   const response = await api.get<AuthResponse>('/auth/me')
   return response.data.data.user
 }
+
+export async function logoutRequest(): Promise<void> {
+  await api.post('/auth/logout')
+}

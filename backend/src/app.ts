@@ -8,6 +8,7 @@ import menuRoutes from './routes/menuRoutes';
 import flagRoutes from './routes/flagRoutes';
 import auditLogRoutes from './routes/auditLogRoutes';
 import authRoutes from './routes/authRoutes';
+import orderRoutes from './routes/orderRoutes';
 
 import errorHandler from './errors/errorHandler';
 import openApiDocument from './docs/openapi';
@@ -21,7 +22,7 @@ app.get('/', (_req, res) => {
     res.json({
         success: true,
         message: 'Review Kantin API is running',
-        documentation: '/docs',
+        documentation: '/docs'
     });
 });
 
@@ -32,7 +33,7 @@ app.get('/docs/openapi.json', (_req, res) => {
 
 app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
-// Routes
+// Routes lama
 app.use('/api/users', userRoutes);
 app.use('/api/stalls', stallRoutes);
 app.use('/api', reviewRoutes);
@@ -41,15 +42,18 @@ app.use('/api/flags', flagRoutes);
 app.use('/api/audit-logs', auditLogRoutes);
 app.use('/api/auth', authRoutes);
 
-// 404 — cukup satu kali, setelah seluruh route
+// Routes baru Tugas 5
+app.use('/api/orders', orderRoutes);
+
+// 404
 app.use((_req, res) => {
     res.status(404).json({
         status: 'fail',
-        message: 'Endpoint tidak ditemukan',
+        message: 'Endpoint tidak ditemukan'
     });
 });
 
-// Global error handler — harus paling akhir
+// Global error handler
 app.use(errorHandler);
 
 export default app;

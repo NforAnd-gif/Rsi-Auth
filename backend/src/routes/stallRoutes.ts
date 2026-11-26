@@ -1,6 +1,8 @@
-
 import { Router } from 'express';
 import { Op } from 'sequelize';
+import sequelize from '../config/database';
+import { OrderItem } from '../models';
+import { writeAuditLog } from '../utils/auditLog';
 
 import {
     Stall,
@@ -275,15 +277,6 @@ router.put(
         try {
             const id = Number(req.params.id);
 
-            const stall = await Stall.findByPk(id);
-
-            if (!stall) {
-                throw new AppError(
-                    'Kantin tidak ditemukan',
-                    404
-                );
-            }
-
             const {
                 name,
                 category,
@@ -291,29 +284,84 @@ router.put(
                 description
             } = req.body as UpdateStallInput;
 
-            // owner_id sengaja tidak bisa diubah melalui body.
-            if (name !== undefined) {
-                stall.name = name;
-            }
+            const updatedStall = await sequelize.transaction(
+                async (transaction) => {
+                    const stall = await Stall.findByPk(
+                        id,
+                        { transaction }
+                    );
 
-            if (category !== undefined) {
-                stall.category = category;
-            }
+                    if (!stall) {
+                        throw new AppError(
+                            'Kantin tidak ditemukan',
+                            404
+                        );
+                    }
 
-            if (location !== undefined) {
-                stall.location = location;
-            }
+                    // Pemeriksaan ulang kepemilikan di transaksi.
+                    if (
+                        req.user!.role !== 'admin' &&
+                        Number(stall.owner_id) !== req.user!.id
+                    ) {
+                        throw new AppError(
+                            'Anda bukan pemilik kantin ini',
+                            403
+                        );
+                    }
 
-            if (description !== undefined) {
-                stall.description = description;
-            }
+                    // Snapshot sebelum perubahan.
+                    const before = {
+                        name: stall.name,
+                        category: stall.category,
+                        location: stall.location,
+                        description: stall.description
+                    };
 
-            await stall.save();
+                    if (name !== undefined) {
+                        stall.name = name;
+                    }
+
+                    if (category !== undefined) {
+                        stall.category = category;
+                    }
+
+                    if (location !== undefined) {
+                        stall.location = location;
+                    }
+
+                    if (description !== undefined) {
+                        stall.description = description;
+                    }
+
+                    await stall.save({ transaction });
+
+                    await writeAuditLog(
+                        {
+                            user_id: req.user!.id,
+                            action: 'UPDATE_STALL',
+                            target_table: 'STALLS',
+                            target_id: stall.id,
+                            metadata: {
+                                before,
+                                after: {
+                                    name: stall.name,
+                                    category: stall.category,
+                                    location: stall.location,
+                                    description: stall.description
+                                }
+                            }
+                        },
+                        transaction
+                    );
+
+                    return stall;
+                }
+            );
 
             res.status(200).json({
                 success: true,
                 message: 'Data kantin berhasil diperbarui',
-                data: stall
+                data: updatedStall
             });
         } catch (error) {
             next(error);
@@ -328,6 +376,7 @@ Menghapus kantin
 - Hanya admin
 ==================================================
 */
+
 router.delete(
     '/:id',
     authenticate,
@@ -337,16 +386,75 @@ router.delete(
         try {
             const id = Number(req.params.id);
 
-            const stall = await Stall.findByPk(id);
+            await sequelize.transaction(
+                async (transaction) => {
+                    const stall = await Stall.findByPk(
+                        id,
+                        { transaction }
+                    );
 
-            if (!stall) {
-                throw new AppError(
-                    'Kantin tidak ditemukan',
-                    404
-                );
-            }
+                    if (!stall) {
+                        throw new AppError(
+                            'Kantin tidak ditemukan',
+                            404
+                        );
+                    }
 
-            await stall.destroy();
+                    const deletedReviews = await Review.findAll({
+                        where: { stall_id: id },
+                        attributes: ['id', 'rating'],
+                        transaction
+                    });
+
+                    // Catat review yang akan terhapus karena cascade.
+                    for (const review of deletedReviews) {
+                        await writeAuditLog(
+                            {
+                                user_id: req.user!.id,
+                                action: 'DELETE_REVIEW',
+                                target_table: 'REVIEWS',
+                                target_id: review.id,
+                                metadata: {
+                                    stall_id: id,
+                                    reason: 'STALL_DELETION'
+                                }
+                            },
+                            transaction
+                        );
+                    }
+
+                    // Mempertahankan relasi histori order.
+                    await OrderItem.update(
+                        {
+                            menu_id: null,
+                            stall_id: null
+                        },
+                        {
+                            where: { stall_id: id },
+                            transaction
+                        }
+                    );
+
+                    // Audit penghapusan kantin.
+                    await writeAuditLog(
+                        {
+                            user_id: req.user!.id,
+                            action: 'DELETE_STALL',
+                            target_table: 'STALLS',
+                            target_id: id,
+                            metadata: {
+                                name: stall.name,
+                                owner_id: stall.owner_id,
+                                deleted_review_count:
+                                    deletedReviews.length
+                            }
+                        },
+                        transaction
+                    );
+
+                    await stall.destroy({ transaction });
+                }
+            );
 
             res.status(200).json({
                 success: true,

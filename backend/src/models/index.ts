@@ -5,6 +5,8 @@ import Review from './Review';
 import Like from './Like';
 import Flag from './Flag';
 import AuditLog from './AuditLog';
+import Order from './Order';
+import OrderItem from './OrderItem';
 
 // USERS → STALLS
 User.hasMany(Stall, {
@@ -105,6 +107,50 @@ AuditLog.belongsTo(User, {
     as: 'user'
 });
 
+// USERS → ORDERS
+User.hasMany(Order, {
+    foreignKey: 'customer_id',
+    as: 'orders'
+});
+
+Order.belongsTo(User, {
+    foreignKey: 'customer_id',
+    as: 'customer'
+});
+
+// ORDERS → ORDER_ITEMS
+Order.hasMany(OrderItem, {
+    foreignKey: 'order_id',
+    as: 'items'
+});
+
+OrderItem.belongsTo(Order, {
+    foreignKey: 'order_id',
+    as: 'order'
+});
+
+// MENU_ITEMS → ORDER_ITEMS
+MenuItem.hasMany(OrderItem, {
+    foreignKey: 'menu_id',
+    as: 'orderItems'
+});
+
+OrderItem.belongsTo(MenuItem, {
+    foreignKey: 'menu_id',
+    as: 'menu'
+});
+
+// STALLS → ORDER_ITEMS
+Stall.hasMany(OrderItem, {
+    foreignKey: 'stall_id',
+    as: 'orderItems'
+});
+
+OrderItem.belongsTo(Stall, {
+    foreignKey: 'stall_id',
+    as: 'stall'
+});
+
 export {
     User,
     Stall,
@@ -112,5 +158,7 @@ export {
     Review,
     Like,
     Flag,
-    AuditLog
+    AuditLog,
+    Order,
+    OrderItem
 };

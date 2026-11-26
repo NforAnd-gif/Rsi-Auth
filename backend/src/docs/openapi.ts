@@ -10,6 +10,11 @@ import {
 } from '../schemas/stallSchema';
 import { createReviewSchema } from '../schemas/reviewSchema';
 
+import {
+    auditLogQuerySchema,
+    auditLogIdParamSchema,
+} from '../schemas/auditLogSchema';
+
 const registry = new OpenAPIRegistry();
 
 // ==================================================
@@ -114,15 +119,6 @@ const updateFlagSchema = z.object({
     status: z.enum(['pending', 'resolved', 'dismissed']),
 });
 
-// Skema body pembuatan audit log.
-// user_id tidak disediakan karena diambil dari token pengguna yang login.
-const createAuditLogSchema = z.object({
-    action: z.string().min(1).max(100),
-    target_table: z.string().min(1).max(100),
-    target_id: z.number().int().positive().nullable().optional(),
-    metadata: z.any().optional(),
-});
-
 // ==================================================
 // AUTHENTICATION
 // ==================================================
@@ -133,7 +129,7 @@ registry.registerPath({
     path: '/api/auth/register',
     tags: ['Authentication'],
     summary: 'Registrasi pengguna',
-    description: 'Mendaftarkan pengguna baru. Role awal ditentukan oleh implementasi registrasi.',
+    description: 'Mendaftarkan pengguna baru. Setiap registrasi publik secara otomatis mendapatkan role customer.',
     request: {
         body: {
             required: true,
@@ -209,6 +205,20 @@ registry.registerPath({
             },
         },
         401: { description: 'Token tidak tersedia, tidak valid, atau kedaluwarsa' },
+    },
+});
+
+// POST /api/auth/logout
+registry.registerPath({
+    method: 'post',
+    path: '/api/auth/logout',
+    tags: ['Authentication'],
+    summary: 'Logout pengguna',
+    description: 'Mencatat aktivitas logout. Frontend menghapus token JWT lokal setelah respons berhasil.',
+    security: [{ bearerAuth: [] }],
+    responses: {
+        200: { description: 'Logout berhasil' },
+        401: { description: 'Token autentikasi diperlukan atau tidak valid' },
     },
 });
 
@@ -731,6 +741,7 @@ registry.registerPath({
     },
 });
 
+
 // ==================================================
 // AUDIT LOGS
 // Base path pada app.ts: /api/audit-logs
@@ -742,40 +753,60 @@ registry.registerPath({
     path: '/api/audit-logs',
     tags: ['Audit Logs'],
     summary: 'Melihat daftar audit log',
-    description: 'Hanya admin yang dapat melihat catatan aktivitas sistem.',
+    description: 'Hanya admin. Mendukung filter action, targetTable, targetId, userId, from, to, serta pagination.',
     security: [{ bearerAuth: [] }],
+    request: {
+        query: auditLogQuerySchema,
+    },
     responses: {
-        200: { description: 'Daftar audit log berhasil diperoleh' },
-        401: { description: 'Token autentikasi diperlukan atau tidak valid' },
-        403: { description: 'Hanya admin yang diizinkan' },
-        500: { description: 'Kesalahan internal server' },
+        200: {
+            description: 'Daftar audit log berhasil diperoleh beserta pagination',
+        },
+        400: {
+            description: 'Parameter query tidak valid atau tidak dikenal',
+        },
+        401: {
+            description: 'Token autentikasi diperlukan atau tidak valid',
+        },
+        403: {
+            description: 'Hanya admin yang diizinkan',
+        },
+        500: {
+            description: 'Kesalahan internal server',
+        },
     },
 });
 
-// POST /api/audit-logs
+// GET /api/audit-logs/{id}
 registry.registerPath({
-    method: 'post',
-    path: '/api/audit-logs',
+    method: 'get',
+    path: '/api/audit-logs/{id}',
     tags: ['Audit Logs'],
-    summary: 'Membuat audit log',
-    description: 'Hanya admin. user_id diambil dari pengguna yang sedang login; metadata dapat dikirim sebagai teks atau objek JSON.',
+    summary: 'Melihat detail audit log',
+    description: 'Hanya admin. Detail mencakup pengguna, metadata, IP address, dan user agent.',
     security: [{ bearerAuth: [] }],
     request: {
-        body: {
-            required: true,
-            content: {
-                'application/json': {
-                    schema: createAuditLogSchema,
-                },
-            },
-        },
+        params: auditLogIdParamSchema,
     },
     responses: {
-        201: { description: 'Audit log berhasil dibuat' },
-        400: { description: 'Data audit log tidak valid' },
-        401: { description: 'Token autentikasi diperlukan atau tidak valid' },
-        403: { description: 'Hanya admin yang diizinkan' },
-        500: { description: 'Kesalahan internal server' },
+        200: {
+            description: 'Detail audit log berhasil diperoleh',
+        },
+        400: {
+            description: 'ID audit tidak valid',
+        },
+        401: {
+            description: 'Token autentikasi diperlukan atau tidak valid',
+        },
+        403: {
+            description: 'Hanya admin yang diizinkan',
+        },
+        404: {
+            description: 'Audit log tidak ditemukan',
+        },
+        500: {
+            description: 'Kesalahan internal server',
+        },
     },
 });
 
